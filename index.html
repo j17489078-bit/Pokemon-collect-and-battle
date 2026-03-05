@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PokéCard Collector & Battle</title>
+    <style>
+        :root {
+            --primary: #ef5350;
+            --gold: #ffd700;
+            --dark: #121212;
+            --card-bg: #2a2a2a;
+            --win: #4caf50;
+            --lose: #f44336;
+            --level: #ab47bc;
+        }
+
+        body {
+            background-color: var(--dark);
+            color: white;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 20px;
+        }
+
+        header { text-align: center; margin-bottom: 20px; }
+        
+        .battle-log {
+            background: #1e1e1e;
+            padding: 15px;
+            border-radius: 10px;
+            margin-bottom: 20px;
+            border-left: 5px solid var(--primary);
+            width: 100%;
+            max-width: 600px;
+            text-align: center;
+            font-weight: bold;
+            min-height: 20px;
+        }
+
+        .controls {
+            display: flex;
+            gap: 15px;
+            align-items: center;
+            background: #1e1e1e;
+            padding: 15px 25px;
+            border-radius: 50px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.5);
+            margin-bottom: 40px;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+
+        input { padding: 10px 15px; border-radius: 20px; border: none; outline: none; width: 200px; }
+
+        button {
+            padding: 10px 20px;
+            border-radius: 20px;
+            border: none;
+            background: var(--primary);
+            color: white;
+            font-weight: bold;
+            cursor: pointer;
+            transition: 0.2s;
+        }
+
+        button:hover { transform: scale(1.05); filter: brightness(1.1); }
+        button.clear-btn { background: #555; }
+        .btn-battle { background: #ff9800; width: 100%; margin-top: 15px; }
+
+        .shiny-label { display: flex; align-items: center; gap: 5px; font-size: 0.9rem; cursor: pointer; }
+
+        .card-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+            gap: 25px;
+            width: 100%;
+            max-width: 1100px;
+        }
+
+        .poke-card {
+            background: var(--card-bg);
+            border: 5px solid var(--gold);
+            border-radius: 15px;
+            padding: 20px;
+            text-align: center;
+            position: relative;
+            box-shadow: 0 8px 16px rgba(0,0,0,0.4);
+            transition: 0.3s;
+        }
+
+        .poke-card.is-shiny {
+            box-shadow: 0 0 20px rgba(255, 215, 0, 0.6);
+            background: linear-gradient(145deg, #2a2a2a, #3a3a3a);
+        }
+
+        .poke-card img { width: 100%; max-width: 160px; filter: drop-shadow(0 5px 5px rgba(0,0,0,0.5)); margin: 10px 0; }
+
+        .hp-text { position: absolute; top: 15px; right: 15px; color: var(--gold); font-weight: bold; }
+        .level-badge { position: absolute; top: 15px; left: 15px; background: var(--level); color: white; padding: 2px 8px; border-radius: 10px; font-size: 0.7rem; font-weight: bold; }
+        .wins-text { display: block; font-size: 0.7rem; color: #888; margin-bottom: 5px; }
+        .price-tag { background: #2e7d32; color: #fff; padding: 4px 10px; border-radius: 5px; font-weight: bold; font-size: 0.8rem; margin: 10px 0; display: inline-block; }
+        
+        .type-pill {
+            display: inline-block;
+            padding: 5px 12px;
+            border-radius: 15px;
+            font-size: 0.7rem;
+            text-transform: uppercase;
+            margin: 3px;
+            background: #444;
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <h1>PokéCard Finder</h1>
+    </header>
+
+    <div class="battle-log" id="battle-log">Win 3 battles to Level Up! Leveling increases HP massively.</div>
+
+    <div class="controls">
+        <input type="text" id="poke-input" placeholder="Name or ID">
+        <button id="add-btn">Add to Collection</button>
+        <label class="shiny-label">
+            <input type="checkbox" id="shiny-toggle"> Shiny Mode
+        </label>
+        <button id="clear-btn" class="clear-btn">Reset All</button>
+    </div>
+
+    <div id="card-grid" class="card-grid"></div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const input = document.getElementById('poke-input');
+            const grid = document.getElementById('card-grid');
+            const log = document.getElementById('battle-log');
+
+            let collection = JSON.parse(localStorage.getItem('myPokeCards')) || [];
+
+            const saveToStorage = () => {
+                localStorage.setItem('myPokeCards', JSON.stringify(collection));
+                renderUI();
+            };
+
+            const fetchPrice = async (name) => {
+                try {
+                    const res = await fetch(`https://api.pokemontcg.io{name}`);
+                    const json = await res.json();
+                    if (json.data && json.data.length > 0) {
+                        const p = json.data[0].tcgplayer?.prices;
+                        return p?.holofoil?.market || p?.normal?.market || "1.99";
+                    }
+                } catch (e) { return "0.99"; }
+                return "1.50";
+            };
+
+            const fetchPokemon = async () => {
+                const query = input.value.toLowerCase().trim();
+                if (!query) return;
+
+                try {
+                    const response = await fetch(`https://pokeapi.co/api/v2/pokemon/${query}`);
+                    if (!response.ok) throw new Error("Not found");
+                    const data = await response.json();
+                    const price = await fetchPrice(data.name);
+                    
+                    const newCard = {
+                        instanceId: Date.now(),
+                        id: data.id,
+                        name: data.name,
+                        baseHp: data.stats[0].base_stat,
+                        level: 1,
+                        wins: 0,
+                        types: data.types.map(t => t.type.name),
+                        sprite: document.getElementById('shiny-toggle').checked 
+                                ? data.sprites.other['official-artwork'].front_shiny 
+                                : data.sprites.other['official-artwork'].front_default,
+                        isShiny: document.getElementById('shiny-toggle').checked,
+                        price: price
+                    };
+
+                    collection.push(newCard);
+                    input.value = '';
+                    saveToStorage();
+                } catch (err) { alert("Pokémon not found!"); }
+            };
+
+            window.battleAgent = async (instanceId) => {
+                const card = collection.find(c => c.instanceId === instanceId);
+                log.innerText = "⚔️ Searching for an AI Agent...";
+
+                const randomId = Math.floor(Math.random() * 151) + 1;
+                const res = await fetch(`https://pokeapi.co/api/v2/pokemon/${randomId}`);
+                const bot = await res.json();
+                const botHP = bot.stats[0].base_stat;
+                
+                // Player power: Base HP + (Level * 20) + (Current Wins * 5)
+                const playerHP = card.baseHp + (card.level * 20) + (card.wins * 5);
+
+                setTimeout(() => {
+                    if (playerHP >= botHP) {
+                        card.wins++;
+                        let levelMsg = "";
+                        
+                        // Level up every 3 wins
+                        if (card.wins % 3 === 0) {
+                            card.level++;
+                            levelMsg = ` ✨ LEVEL UP! Now Level ${card.level}!`;
+                        }
+                        
+                        log.innerHTML = `🏆 <span style="color:var(--win)">WIN!</span> Your ${card.name} (${playerHP}HP) defeated Agent ${bot.name} (${botHP}HP)!${levelMsg}`;
+                    } else {
+                        log.innerHTML = `💀 <span style="color:var(--lose)">LOSS!</span> Agent ${bot.name} (${botHP}HP) was too strong for your ${card.name}!`;
+                    }
+                    saveToStorage();
+                }, 800);
+            };
+
+            const renderUI = () => {
+                grid.innerHTML = '';
+                collection.forEach(card => {
+                    const cardEl = document.createElement('div');
+                    cardEl.className = `poke-card ${card.isShiny ? 'is-shiny' : ''}`;
+                    const currentTotalHP = card.baseHp + (card.level * 20) + (card.wins * 5);
+                    
+                    cardEl.innerHTML = `
+                        <div class="level-badge">LV. ${card.level}</div>
+                        <span class="hp-text">${currentTotalHP} HP</span>
+                        <img src="${card.sprite}" alt="${card.name}">
+                        <h2 style="text-transform: capitalize; margin: 5px 0;">${card.name}</h2>
+                        <span class="wins-text">Wins toward next level: ${card.wins % 3}/3</span>
+                        <div>${card.types.map(t => `<span class="type-pill">${t}</span>`).join('')}</div>
+                        <div class="price-tag">Market: $${card.price}</div>
+                        <button class="btn-battle" onclick="battleAgent(${card.instanceId})">BATTLE AGENT</button>
+                    `;
+                    grid.prepend(cardEl);
+                });
+            };
+
+            document.getElementById('add-btn').onclick = fetchPokemon;
+            document.getElementById('clear-btn').onclick = () => {
+                if(confirm("Wipe your collection and levels?")) {
+                    collection = [];
+                    saveToStorage();
+                }
+            };
+            input.onkeypress = (e) => { if (e.key === 'Enter') fetchPokemon(); };
+
+            renderUI();
+        });
+    </script>
+</body>
+</html>
